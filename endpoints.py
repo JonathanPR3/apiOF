@@ -1,0 +1,480 @@
+"""
+FastAPI - Endpoints de Usuarios y Autenticación - VERSIÓN MYSQL
+"""
+
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+from typing import List
+import re
+
+from database import get_db, User
+from services import UserService, OrganizationService
+from models import (
+    UserRegisterRequest, UserLoginRequest, UserUpdateRequest,
+    UserResponse, AuthResponse, UserRole
+)
+from auth_middleware import get_current_user, require_admin
+from auth_service import ACCESS_TOKEN_EXPIRE_MINUTES
+
+# Routers
+auth_router = APIRouter(prefix="/auth", tags=["Authentication"])
+users_router = APIRouter(prefix="/users", tags=["Users"])
+
+
+# ===============================
+# UTILIDADES DE VALIDACIÓN
+# ===============================
+
+def validate_email(email: str) -> bool:
+    """Valida formato de email"""
+    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    return re.match(pattern, email) is not None
+
+
+# ===============================
+# ENDPOINTS DE AUTENTICACIÓN
+# ===============================
+
+@auth_router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    response_model=UserResponse
+)
+async def register_user(
+    user_data: UserRegisterRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Registrar un nuevo usuario en el sistema
+    
+    Al registrarse, se crea automáticamente:
+    - Una organización personal para el usuario
+    - El usuario como ADMIN de su organización
+    
+    **Campos requeridos:**
+    - email: Email válido y único
+    - password: Contraseña con mínimo 8 caracteres
+    - name: Nombre del usuario
+    
+    **Campos opcionales:**
+    - last_name: Apellido paterno
+    - mother_last_name: Apellido materno
+    
+    **Códigos de respuesta:**
+    - `201`: Usuario registrado exitosamente
+    - `400`: Datos inválidos o mal formateados
+    - `409`: Email ya registrado en el sistema
+    """
+    try:
+        # Validar formato de email
+        if not validate_email(user_data.email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Formato de email inválido"
+            )
+        
+        # Validar longitud de contraseña
+        if len(user_data.password) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La contraseña debe tener al menos 8 caracteres"
+            )
+        
+        # Crear usuario
+        new_user = UserService.create_user(db, user_data)
+        
+        return UserResponse(
+            id=new_user.id,
+            email=new_user.email,
+            name=new_user.name,
+            last_name=new_user.last_name,
+            mother_last_name=new_user.mother_last_name,
+            role=new_user.role,
+            organization_id=new_user.organization_id,
+            created_at=None  # MySQL no tiene este campo por defecto
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error inesperado: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.post("/login", response_model=AuthResponse)
+async def login_user(
+    login_data: UserLoginRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Autenticar un usuario y obtener token JWT
+    
+    **Requiere:**
+    - email: Email del usuario
+    - password: Contraseña del usuario
+    
+    **Retorna:**
+    - access_token: Token JWT para autenticación
+    - token_type: Tipo de token (bearer)
+    - expires_in: Tiempo de expiración en segundos
+    - user: Información del usuario
+    
+    **Códigos de respuesta:**
+    - `200`: Login exitoso
+    - `401`: Credenciales incorrectas
+    """
+    try:
+        # Autenticar usuario
+        user, access_token = UserService.authenticate_user(db, login_data)
+        
+        return AuthResponse(
+            access_token=access_token,
+            token_type="bearer",
+            expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # Convertir a segundos
+            user=UserResponse(
+                id=user.id,
+                email=user.email,
+                name=user.name,
+                last_name=user.last_name,
+                mother_last_name=user.mother_last_name,
+                role=user.role,
+                organization_id=user.organization_id,
+                created_at=None
+            )
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error en login: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.get("/me", response_model=UserResponse)
+async def get_current_user_info(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Obtener información del usuario autenticado actual
+    
+    Requiere token JWT válido en el header Authorization
+    """
+    user = UserService.get_user_by_id(db, current_user['user_id'])
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        last_name=user.last_name,
+        mother_last_name=user.mother_last_name,
+        role=user.role,
+        organization_id=user.organization_id,
+        created_at=None
+    )
+
+
+# ===============================
+# ENDPOINTS DE USUARIOS
+# ===============================
+
+@users_router.get("", response_model=List[UserResponse])
+async def list_users(
+    current_user: dict = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Listar todos los usuarios de la organización (solo administradores)
+    
+    Requiere rol ADMIN
+    """
+    users = UserService.get_users_by_organization(db, current_user['organization_id'])
+    
+    return [
+        UserResponse(
+            id=user.id,
+            email=user.email,
+            name=user.name,
+            last_name=user.last_name,
+            mother_last_name=user.mother_last_name,
+            role=user.role,
+            organization_id=user.organization_id,
+            created_at=None
+        )
+        for user in users
+    ]
+
+
+@users_router.get("/{user_id}", response_model=UserResponse)
+async def get_user(
+    user_id: int,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Obtener información de un usuario específico
+    
+    - Los administradores pueden ver cualquier usuario de su organización
+    - Los usuarios normales solo pueden ver su propia información
+    """
+    # Obtener usuario
+    user = UserService.get_user_by_id(db, user_id)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    # Verificar permisos
+    if current_user['role'] != 'ADMIN':
+        if current_user['user_id'] != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No tienes permisos para ver este usuario"
+            )
+    else:
+        # Admin: verificar que el usuario pertenece a su organización
+        if user.organization_id != current_user['organization_id']:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuario no pertenece a tu organización"
+            )
+    
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        last_name=user.last_name,
+        mother_last_name=user.mother_last_name,
+        role=user.role,
+        organization_id=user.organization_id,
+        created_at=None
+    )
+
+
+@users_router.put("/{user_id}", response_model=UserResponse)
+async def update_user(
+    user_id: int,
+    update_data: UserUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Actualizar información de un usuario
+    
+    - Los administradores pueden actualizar cualquier usuario de su organización
+    - Los usuarios normales solo pueden actualizar su propia información
+    - Solo los administradores pueden cambiar el rol de usuarios
+    """
+    # Verificar que el usuario existe
+    user = UserService.get_user_by_id(db, user_id)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    # Verificar permisos
+    if current_user['role'] != 'ADMIN' and current_user['user_id'] != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para actualizar este usuario"
+        )
+    
+    # Si no es admin, no puede cambiar el rol
+    if current_user['role'] != 'ADMIN' and update_data.role:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo los administradores pueden cambiar roles"
+        )
+    
+    # Si es admin, verificar que el usuario pertenece a su organización
+    if current_user['role'] == 'ADMIN':
+        if user.organization_id != current_user['organization_id']:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuario no pertenece a tu organización"
+            )
+    
+    # Actualizar usuario
+    updated_user = UserService.update_user(db, user_id, update_data)
+    
+    if not updated_user:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error al actualizar usuario"
+        )
+    
+    return UserResponse(
+        id=updated_user.id,
+        email=updated_user.email,
+        name=updated_user.name,
+        last_name=updated_user.last_name,
+        mother_last_name=updated_user.mother_last_name,
+        role=updated_user.role,
+        organization_id=updated_user.organization_id,
+        created_at=None
+    )
+
+
+@users_router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(
+    user_id: int,
+    current_user: dict = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Eliminar un usuario
+    
+    Solo los administradores pueden eliminar usuarios de su organización
+    """
+    # Verificar que el usuario existe
+    user = UserService.get_user_by_id(db, user_id)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    # Verificar que pertenece a la misma organización
+    if user.organization_id != current_user['organization_id']:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Usuario no pertenece a tu organización"
+        )
+    
+    # No permitir que el admin se elimine a sí mismo
+    if user_id == current_user['user_id']:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No puedes eliminarte a ti mismo"
+        )
+    
+    # Eliminar usuario
+    success = UserService.delete_user(db, user_id)
+    
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error al eliminar usuario"
+        )
+
+
+@users_router.post("/{user_id}/change-password")
+async def change_user_password(
+    user_id: int,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Cambiar contraseña de un usuario
+    
+    - Los administradores pueden cambiar la contraseña de cualquier usuario de su organización
+    - Los usuarios normales solo pueden cambiar su propia contraseña
+    """
+    # Obtener nueva contraseña del body
+    body = await request.json()
+    new_password = body.get('new_password')
+    
+    if not new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Se requiere el campo 'new_password'"
+        )
+    
+    # Verificar permisos
+    if current_user['role'] != 'ADMIN' and current_user['user_id'] != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tienes permisos para cambiar esta contraseña"
+        )
+    
+    # Verificar que el usuario existe
+    user = UserService.get_user_by_id(db, user_id)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    # Si es admin, verificar que el usuario pertenece a su organización
+    if current_user['role'] == 'ADMIN':
+        if user.organization_id != current_user['organization_id']:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuario no pertenece a tu organización"
+            )
+    
+    # Validar nueva contraseña
+    if len(new_password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña debe tener al menos 8 caracteres"
+        )
+    
+    # Cambiar contraseña
+    success = UserService.change_password(db, user_id, new_password)
+    
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error al cambiar contraseña"
+        )
+    
+    return {"message": "Contraseña actualizada exitosamente"}
+
+
+@users_router.get("/search/{email}", response_model=UserResponse)
+async def search_user_by_email(
+    email: str,
+    current_user: dict = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    """
+    Buscar un usuario por email (solo administradores)
+    
+    Útil para verificar si un usuario existe antes de asignar permisos
+    """
+    user = UserService.get_user_by_email(db, email)
+    
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado"
+        )
+    
+    # Verificar que pertenece a la misma organización
+    if user.organization_id != current_user['organization_id']:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado en tu organización"
+        )
+    
+    return UserResponse(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        last_name=user.last_name,
+        mother_last_name=user.mother_last_name,
+        role=user.role,
+        organization_id=user.organization_id,
+        created_at=None
+    )
