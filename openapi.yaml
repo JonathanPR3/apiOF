@@ -1,0 +1,1443 @@
+openapi: 3.0.3
+info:
+  title: API de Vigilancia
+  description: |
+    API para sistema de vigilancia con detección de comportamientos delictivos.
+
+    ## Características principales
+    - Autenticación basada en JWT
+    - Sistema de organizaciones multiusuario
+    - Detección de comportamientos delictivos en tiempo real
+    - Notificaciones push y WebSocket
+    - Simulación de detecciones para testing
+
+    ## Tipos de detección soportados
+    - **Forzado de cerradura**: Intento de manipular cerraduras
+    - **Agresión a puerta**: Golpes o patadas a puertas
+    - **Escalado de ventana**: Persona escalando por ventanas
+    - **Arrojamiento de objetos**: Lanzamiento de objetos
+    - **Vista prolongada**: Persona observando fijamente una propiedad
+
+    ## Autenticación
+    La mayoría de los endpoints requieren autenticación JWT. Incluya el token en el header:
+    ```
+    Authorization: Bearer {token}
+    ```
+  version: 3.0.0
+  contact:
+    name: API Support
+    email: support@vigilancia.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8000
+    description: Servidor de desarrollo
+  - url: https://api.vigilancia.com
+    description: Servidor de producción
+
+tags:
+  - name: Authentication
+    description: Endpoints de autenticación y registro
+  - name: Users
+    description: Gestión de usuarios
+  - name: Organizations
+    description: Gestión de organizaciones
+  - name: Invitations
+    description: Sistema de invitaciones a organizaciones
+  - name: Join Requests
+    description: Solicitudes de unión a organizaciones
+  - name: Detection
+    description: Sistema de detección de comportamientos
+  - name: WebSocket
+    description: Conexiones en tiempo real
+
+paths:
+  # ===================
+  # AUTHENTICATION
+  # ===================
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Registrar nuevo usuario
+      description: |
+        Crea un nuevo usuario en el sistema. Automáticamente se crea:
+        - Una organización personal para el usuario
+        - El usuario como ADMIN de su organización
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegisterRequest'
+      responses:
+        '201':
+          description: Usuario registrado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Datos inválidos o contraseña muy corta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email ya registrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Iniciar sesión
+      description: Autenticar usuario y obtener token JWT
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserLoginRequest'
+      responses:
+        '200':
+          description: Login exitoso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Credenciales incorrectas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Obtener información del usuario actual
+      description: Retorna la información del usuario autenticado
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Información del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ===================
+  # USERS
+  # ===================
+  /users:
+    get:
+      tags:
+        - Users
+      summary: Listar usuarios de la organización
+      description: Lista todos los usuarios de la organización (solo administradores)
+      operationId: listUsers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de usuarios
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserResponse'
+        '403':
+          description: No autorizado (requiere rol ADMIN)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/{user_id}:
+    get:
+      tags:
+        - Users
+      summary: Obtener usuario por ID
+      description: |
+        Obtiene información de un usuario específico.
+        - Administradores pueden ver cualquier usuario de su organización
+        - Usuarios normales solo pueden ver su propia información
+      operationId: getUserById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: ID del usuario
+      responses:
+        '200':
+          description: Información del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          description: Usuario no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Users
+      summary: Actualizar usuario
+      description: |
+        Actualiza información de un usuario.
+        - Administradores pueden actualizar cualquier usuario
+        - Usuarios normales solo pueden actualizar su propia información
+        - Solo administradores pueden cambiar roles
+      operationId: updateUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        '200':
+          description: Usuario actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '403':
+          description: No autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags:
+        - Users
+      summary: Eliminar usuario
+      description: Elimina un usuario (solo administradores)
+      operationId: deleteUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Usuario eliminado exitosamente
+        '400':
+          description: No puede eliminarse a sí mismo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: No autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/{user_id}/change-password:
+    post:
+      tags:
+        - Users
+      summary: Cambiar contraseña
+      description: |
+        Cambia la contraseña de un usuario.
+        - Administradores pueden cambiar cualquier contraseña
+        - Usuarios normales solo pueden cambiar su propia contraseña
+      operationId: changePassword
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - new_password
+              properties:
+                new_password:
+                  type: string
+                  minLength: 8
+                  description: Nueva contraseña (mínimo 8 caracteres)
+      responses:
+        '200':
+          description: Contraseña actualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Contraseña actualizada exitosamente
+
+  /users/search/{email}:
+    get:
+      tags:
+        - Users
+      summary: Buscar usuario por email
+      description: Busca un usuario por email en la organización (solo administradores)
+      operationId: searchUserByEmail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: email
+          in: path
+          required: true
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: Usuario encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          description: Usuario no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ===================
+  # ORGANIZATIONS
+  # ===================
+  /organizations/my-organization:
+    get:
+      tags:
+        - Organizations
+      summary: Obtener mi organización
+      description: Obtiene información de la organización del usuario actual
+      operationId: getMyOrganization
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Información de la organización
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                  name:
+                    type: string
+                  created_by:
+                    type: integer
+                  member_count:
+                    type: integer
+
+  /organizations/transfer-ownership:
+    post:
+      tags:
+        - Organizations
+      summary: Transferir administración
+      description: |
+        Transfiere la administración de la organización a otro usuario.
+        Solo el ADMIN actual puede hacer esto.
+        Se crea automáticamente una nueva organización para el admin anterior.
+      operationId: transferOwnership
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - new_admin_user_id
+              properties:
+                new_admin_user_id:
+                  type: integer
+                  description: ID del nuevo administrador
+      responses:
+        '200':
+          description: Administración transferida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+
+  /organizations/users/{user_id}:
+    delete:
+      tags:
+        - Organizations
+      summary: Remover usuario de la organización
+      description: |
+        Remueve un usuario de la organización (solo Admin).
+        Si el usuario tenía una organización original, se recuperará automáticamente.
+      operationId: removeUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Usuario removido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+
+  /organizations/leave:
+    post:
+      tags:
+        - Organizations
+      summary: Salir de la organización
+      description: |
+        El usuario sale de su organización actual.
+        Si tenía una organización original, se recuperará automáticamente.
+        Los ADMIN no pueden salirse, deben transferir primero.
+      operationId: leaveOrganization
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Salida exitosa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+
+  # ===================
+  # INVITATIONS
+  # ===================
+  /invitations:
+    post:
+      tags:
+        - Invitations
+      summary: Crear invitación
+      description: |
+        Crea una invitación universal para unirse a la organización (solo Admin).
+        Genera un link que puede ser compartido por cualquier medio.
+      operationId: createInvitation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+      responses:
+        '201':
+          description: Invitación creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invitation_link:
+                    type: string
+                    description: Link para compartir
+                  token:
+                    type: string
+                    description: Token JWT de la invitación
+                  role:
+                    type: string
+                    example: USER
+
+    get:
+      tags:
+        - Invitations
+      summary: Listar invitaciones
+      description: Lista todas las invitaciones de la organización (solo Admin)
+      operationId: listInvitations
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de invitaciones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InvitationResponse'
+
+  /invitations/verify/{token}:
+    get:
+      tags:
+        - Invitations
+      summary: Verificar invitación
+      description: |
+        Verifica si un token de invitación es válido (endpoint público).
+        Útil para mostrar información antes de aceptar.
+      operationId: verifyInvitation
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitación válida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organization_id:
+                    type: integer
+                  organization_name:
+                    type: string
+                  role:
+                    type: string
+        '400':
+          description: Token inválido o expirado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /invitations/{invitation_id}:
+    delete:
+      tags:
+        - Invitations
+      summary: Revocar invitación
+      description: Revoca una invitación pendiente (solo Admin)
+      operationId: revokeInvitation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: invitation_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Invitación revocada
+        '400':
+          description: La invitación no está pendiente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ===================
+  # JOIN REQUESTS
+  # ===================
+  /join-requests:
+    post:
+      tags:
+        - Join Requests
+      summary: Crear solicitud de unión
+      description: |
+        Crea una solicitud para unirse a una organización usando un token de invitación.
+        El usuario debe estar autenticado pero NO pertenecer a ninguna organización.
+      operationId: createJoinRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequestCreate'
+      responses:
+        '201':
+          description: Solicitud creada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  request_id:
+                    type: integer
+        '400':
+          description: Usuario ya tiene organización o ya tiene solicitud pendiente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /join-requests/my-requests:
+    get:
+      tags:
+        - Join Requests
+      summary: Mis solicitudes
+      description: Obtiene todas las solicitudes del usuario actual
+      operationId: getMyRequests
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de solicitudes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JoinRequestResponse'
+
+  /join-requests/pending:
+    get:
+      tags:
+        - Join Requests
+      summary: Solicitudes pendientes
+      description: Lista solicitudes pendientes de la organización (solo Admin)
+      operationId: listPendingRequests
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de solicitudes pendientes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JoinRequestResponse'
+
+  /join-requests/all:
+    get:
+      tags:
+        - Join Requests
+      summary: Todas las solicitudes
+      description: Lista TODAS las solicitudes de la organización (solo Admin)
+      operationId: listAllRequests
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de todas las solicitudes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/JoinRequestResponse'
+
+  /join-requests/{request_id}/review:
+    post:
+      tags:
+        - Join Requests
+      summary: Revisar solicitud
+      description: |
+        Aprueba o rechaza una solicitud de unión (solo Admin).
+        Si se aprueba, el usuario es automáticamente vinculado a la organización.
+      operationId: reviewJoinRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequestReview'
+      responses:
+        '200':
+          description: Solicitud revisada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  status:
+                    type: string
+
+  # ===================
+  # DETECTION - SIMULATION
+  # ===================
+  /api/detection/simulation/start:
+    post:
+      tags:
+        - Detection
+      summary: Iniciar simulación
+      description: |
+        Inicia una simulación de detecciones para testing.
+        Genera detecciones aleatorias en intervalos configurables.
+      operationId: startSimulation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulationConfig'
+      responses:
+        '200':
+          description: Simulación iniciada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  camera_id:
+                    type: integer
+                  config:
+                    $ref: '#/components/schemas/SimulationConfig'
+
+  /api/detection/simulation/stop:
+    post:
+      tags:
+        - Detection
+      summary: Detener simulación
+      description: Detiene la simulación de detecciones en curso
+      operationId: stopSimulation
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Simulación detenida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  detections_generated:
+                    type: integer
+
+  /api/detection/simulation/status:
+    get:
+      tags:
+        - Detection
+      summary: Estado de simulación
+      description: Obtiene el estado actual de la simulación
+      operationId: getSimulationStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Estado de la simulación
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationStatus'
+
+  # ===================
+  # DETECTION - INCIDENTS
+  # ===================
+  /api/detection/incidents:
+    get:
+      tags:
+        - Detection
+      summary: Listar incidentes
+      description: |
+        Obtiene lista de incidentes con filtros opcionales.
+        Soporta paginación y filtrado por cámara, fechas, etc.
+      operationId: getIncidents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: camera_id
+          in: query
+          schema:
+            type: integer
+          description: Filtrar por cámara
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Fecha inicio (ISO 8601)
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Fecha fin (ISO 8601)
+        - name: is_acknowledged
+          in: query
+          schema:
+            type: boolean
+          description: Filtrar por reconocidos
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+          description: Cantidad máxima de resultados
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+          description: Offset para paginación
+      responses:
+        '200':
+          description: Lista de incidentes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/IncidentResponseExtended'
+
+  /api/detection/incidents/{incident_id}:
+    get:
+      tags:
+        - Detection
+      summary: Obtener incidente por ID
+      description: Obtiene detalles completos de un incidente específico
+      operationId: getIncidentById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Detalles del incidente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentResponseExtended'
+        '404':
+          description: Incidente no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/detection/incidents/{incident_id}/acknowledge:
+    post:
+      tags:
+        - Detection
+      summary: Reconocer incidente
+      description: |
+        Marca un incidente como revisado/reconocido por un operador.
+        Permite cambiar el estado y agregar notas.
+      operationId: acknowledgeIncident
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: incident_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentAcknowledge'
+      responses:
+        '200':
+          description: Incidente reconocido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  incident_id:
+                    type: integer
+                  status:
+                    type: string
+
+  /api/detection/incidents/stats/summary:
+    get:
+      tags:
+        - Detection
+      summary: Resumen estadístico
+      description: Obtiene estadísticas de incidentes de los últimos días
+      operationId: getIncidentsSummary
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            default: 7
+            minimum: 1
+            maximum: 90
+          description: Días hacia atrás para el resumen
+      responses:
+        '200':
+          description: Resumen estadístico
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period_days:
+                    type: integer
+                  total_incidents:
+                    type: integer
+                  incidents_by_camera:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  average_per_day:
+                    type: number
+
+  # ===================
+  # WEBSOCKET & CONNECTIONS
+  # ===================
+  /api/detection/connections/status:
+    get:
+      tags:
+        - Detection
+      summary: Estado de conexiones WebSocket
+      description: Obtiene información sobre las conexiones WebSocket activas
+      operationId: getConnectionsStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Estado de conexiones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organization_id:
+                    type: integer
+                  total_connections:
+                    type: integer
+                  connected_users:
+                    type: array
+                    items:
+                      type: integer
+
+  # ===================
+  # HEALTH & ROOT
+  # ===================
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Verifica el estado de la API y sus componentes
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Sistema saludable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  version:
+                    type: string
+                    example: 3.0.0
+                  database:
+                    type: string
+                    example: MySQL
+                  websocket_connections:
+                    type: integer
+                  features:
+                    type: array
+                    items:
+                      type: string
+
+  /:
+    get:
+      tags:
+        - Health
+      summary: Información de la API
+      description: Retorna información general y características de la API
+      operationId: rootInfo
+      responses:
+        '200':
+          description: Información de la API
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  version:
+                    type: string
+                  docs:
+                    type: string
+                  health:
+                    type: string
+                  websocket:
+                    type: string
+                  features:
+                    type: object
+
+# ===================
+# COMPONENTS
+# ===================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT obtenido del endpoint /auth/login
+
+  schemas:
+    # ===================
+    # AUTHENTICATION SCHEMAS
+    # ===================
+    UserRegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - name
+      properties:
+        email:
+          type: string
+          format: email
+          description: Email único del usuario
+        password:
+          type: string
+          minLength: 8
+          description: Contraseña (mínimo 8 caracteres)
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Nombre del usuario
+        last_name:
+          type: string
+          maxLength: 100
+          description: Apellido paterno
+        mother_last_name:
+          type: string
+          maxLength: 100
+          description: Apellido materno
+
+    UserLoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    UserUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        mother_last_name:
+          type: string
+          maxLength: 100
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        last_name:
+          type: string
+          nullable: true
+        mother_last_name:
+          type: string
+          nullable: true
+        role:
+          $ref: '#/components/schemas/UserRole'
+        organization_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: Token JWT para autenticación
+        token_type:
+          type: string
+          default: bearer
+        expires_in:
+          type: integer
+          description: Tiempo de expiración en segundos
+        user:
+          $ref: '#/components/schemas/UserResponse'
+
+    # ===================
+    # INVITATION SCHEMAS
+    # ===================
+    InvitationCreate:
+      type: object
+      properties:
+        expires_in_minutes:
+          type: integer
+          default: 10
+          minimum: 5
+          maximum: 1440
+          description: Minutos hasta que expire la invitación
+
+    InvitationResponse:
+      type: object
+      properties:
+        invitation_id:
+          type: integer
+        role:
+          type: string
+          example: USER
+        organization_id:
+          type: integer
+        organization_name:
+          type: string
+        token:
+          type: string
+          nullable: true
+        invitation_link:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [pending, accepted, rejected, expired, revoked]
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        used_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    # ===================
+    # JOIN REQUEST SCHEMAS
+    # ===================
+    JoinRequestCreate:
+      type: object
+      required:
+        - invitation_token
+      properties:
+        invitation_token:
+          type: string
+          description: Token de la invitación recibida
+        message:
+          type: string
+          maxLength: 500
+          description: Mensaje opcional para los administradores
+
+    JoinRequestReview:
+      type: object
+      required:
+        - approved
+      properties:
+        approved:
+          type: boolean
+          description: true para aprobar, false para rechazar
+        admin_notes:
+          type: string
+          maxLength: 500
+          description: Notas del administrador
+        assigned_role:
+          type: string
+          default: USER
+
+    JoinRequestResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        user_id:
+          type: integer
+        user_email:
+          type: string
+        user_name:
+          type: string
+        organization_id:
+          type: integer
+        organization_name:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        message:
+          type: string
+          nullable: true
+        admin_notes:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        reviewed_at:
+          type: string
+          format: date-time
+          nullable: true
+        reviewed_by:
+          type: object
+          nullable: true
+
+    # ===================
+    # DETECTION SCHEMAS
+    # ===================
+    SimulationConfig:
+      type: object
+      required:
+        - camera_id
+      properties:
+        camera_id:
+          type: integer
+          description: ID de la cámara para la simulación
+        interval_seconds:
+          type: integer
+          default: 30
+          minimum: 5
+          maximum: 300
+          description: Intervalo entre detecciones (segundos)
+        behavior_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/BehaviorType'
+          description: Tipos de comportamientos a simular
+        min_confidence:
+          type: number
+          format: float
+          default: 0.6
+          minimum: 0.0
+          maximum: 1.0
+        max_confidence:
+          type: number
+          format: float
+          default: 0.95
+          minimum: 0.0
+          maximum: 1.0
+        enabled:
+          type: boolean
+          default: true
+
+    SimulationStatus:
+      type: object
+      properties:
+        is_running:
+          type: boolean
+        camera_id:
+          type: integer
+          nullable: true
+        detections_generated:
+          type: integer
+        last_detection:
+          type: string
+          format: date-time
+          nullable: true
+        config:
+          $ref: '#/components/schemas/SimulationConfig'
+          nullable: true
+
+    IncidentResponseExtended:
+      type: object
+      properties:
+        id:
+          type: integer
+        camera_id:
+          type: integer
+        camera_alias:
+          type: string
+          nullable: true
+        organization_id:
+          type: integer
+        behavior_type:
+          type: string
+        severity:
+          type: string
+        confidence:
+          type: number
+          format: float
+        description:
+          type: string
+          nullable: true
+        s3_video_url:
+          type: string
+          nullable: true
+        s3_image_url:
+          type: string
+          nullable: true
+        timestamp:
+          type: string
+          format: date-time
+        detected_poses:
+          type: string
+          nullable: true
+          description: JSON string con poses detectadas
+        detected_objects:
+          type: string
+          nullable: true
+          description: JSON string con objetos detectados
+        is_acknowledged:
+          type: boolean
+        acknowledged_by:
+          type: object
+          nullable: true
+        acknowledged_at:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          $ref: '#/components/schemas/DetectionStatus'
+
+    IncidentAcknowledge:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/DetectionStatus'
+        notes:
+          type: string
+          description: Notas del operador
+
+    # ===================
+    # ENUMS
+    # ===================
+    UserRole:
+      type: string
+      enum:
+        - ADMIN
+        - USER
+      description: |
+        - ADMIN: Administrador con todos los permisos
+        - USER: Usuario normal con permisos limitados
+
+    BehaviorType:
+      type: string
+      enum:
+        - forzado_cerradura
+        - agresion_puerta
+        - escalado_ventana
+        - arrojamiento_objetos
+        - vista_prolongada
+      description: |
+        Tipos de comportamientos delictivos detectables:
+        - **forzado_cerradura**: Intento de forzar una cerradura
+        - **agresion_puerta**: Golpes o patadas a puertas
+        - **escalado_ventana**: Persona escalando por ventanas
+        - **arrojamiento_objetos**: Lanzamiento de objetos
+        - **vista_prolongada**: Persona observando prolongadamente
+
+    IncidentSeverity:
+      type: string
+      enum:
+        - baja
+        - media
+        - alta
+        - critica
+
+    DetectionStatus:
+      type: string
+      enum:
+        - detectado
+        - en_proceso
+        - confirmado
+        - falsa_alarma
+      description: |
+        Estados de un incidente:
+        - **detectado**: Recién detectado por el sistema
+        - **en_proceso**: En revisión por un operador
+        - **confirmado**: Confirmado como incidente real
+        - **falsa_alarma**: Marcado como falsa alarma
+
+    # ===================
+    # ERROR SCHEMA
+    # ===================
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Mensaje de error
+        detail:
+          type: string
+          description: Detalle adicional del error
