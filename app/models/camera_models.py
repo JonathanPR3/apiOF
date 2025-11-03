@@ -150,6 +150,7 @@ class CameraListResponse(BaseModel):
     cameras: list[CameraResponse]
     total: int
     organization_id: int
+    message: Optional[str] = None
 
     class Config:
         json_schema_extra = {
@@ -169,6 +170,7 @@ class CameraListResponse(BaseModel):
                     }
                 ],
                 "total": 1,
-                "organization_id": 1
+                "organization_id": 1,
+                "message": None
             }
         }

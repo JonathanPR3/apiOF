@@ -17,6 +17,7 @@ from app.models.detection_models import (
     SimulationConfig,
     SimulationStatus,
     IncidentResponseExtended,
+    IncidentListResponse,
     IncidentAcknowledge,
     DetectionStatus,
     IncidentFilter
@@ -136,7 +137,7 @@ async def get_simulation_status(
 # ENDPOINTS DE INCIDENTES
 # ===============================
 
-@detection_router.get("/incidents", response_model=List[IncidentResponseExtended])
+@detection_router.get("/incidents", response_model=IncidentListResponse)
 async def get_incidents(
     camera_id: Optional[int] = Query(None, description="Filtrar por cámara"),
     start_date: Optional[datetime] = Query(None, description="Fecha inicio"),
@@ -193,7 +194,17 @@ async def get_incidents(
             status=DetectionStatus.DETECTADO
         ))
 
-    return result
+    # Mensaje si la lista está vacía
+    message = None
+    if len(result) == 0:
+        message = "No hay incidentes registrados. Los incidentes aparecerán aquí cuando se detecten comportamientos sospechosos."
+
+    return IncidentListResponse(
+        incidents=result,
+        total=len(result),
+        organization_id=current_user["organization_id"],
+        message=message
+    )
 
 
 @detection_router.get("/incidents/{incident_id}", response_model=IncidentResponseExtended)

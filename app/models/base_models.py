@@ -60,6 +60,17 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 
+class UserListResponse(BaseModel):
+    """DTO para lista de usuarios con metadatos"""
+    users: list[UserResponse]
+    total: int
+    organization_id: int
+    message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
 class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -189,6 +200,17 @@ class InvitationAcceptRequest(BaseModel):
     token: str
 
 
+class InvitationListResponse(BaseModel):
+    """DTO para lista de invitaciones con metadatos"""
+    invitations: list[dict]
+    total: int
+    organization_id: int
+    message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
 # ===============================
 # MODELOS DE JOIN REQUESTS
 # ===============================
@@ -224,6 +246,16 @@ class JoinRequestResponse(BaseModel):
     created_at: str
     reviewed_at: Optional[str]
     reviewed_by: Optional[dict]
+
+    class Config:
+        from_attributes = True
+
+
+class JoinRequestListResponse(BaseModel):
+    """DTO para lista de solicitudes de unión con metadatos"""
+    requests: list[dict]
+    total: int
+    message: Optional[str] = None
 
     class Config:
         from_attributes = True

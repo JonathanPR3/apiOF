@@ -12,7 +12,7 @@ from app.database import get_db, User
 from app.services.user_service import UserService, OrganizationService
 from app.models.base_models import (
     UserRegisterRequest, UserLoginRequest, UserUpdateRequest,
-    UserResponse, AuthResponse, UserRole
+    UserResponse, UserListResponse, AuthResponse, UserRole
 )
 from app.middleware.auth_middleware import get_current_user, require_admin
 from app.services.auth_service import ACCESS_TOKEN_EXPIRE_MINUTES
@@ -191,19 +191,19 @@ async def get_current_user_info(
 # ENDPOINTS DE USUARIOS
 # ===============================
 
-@users_router.get("", response_model=List[UserResponse])
+@users_router.get("", response_model=UserListResponse)
 async def list_users(
     current_user: dict = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """
     Listar todos los usuarios de la organización (solo administradores)
-    
+
     Requiere rol ADMIN
     """
     users = UserService.get_users_by_organization(db, current_user['organization_id'])
-    
-    return [
+
+    user_responses = [
         UserResponse(
             id=user.id,
             email=user.email,
@@ -216,6 +216,18 @@ async def list_users(
         )
         for user in users
     ]
+
+    # Mensaje si la lista está vacía
+    message = None
+    if len(user_responses) == 0:
+        message = "No hay usuarios en tu organización. Invita a nuevos usuarios para comenzar."
+
+    return UserListResponse(
+        users=user_responses,
+        total=len(user_responses),
+        organization_id=current_user['organization_id'],
+        message=message
+    )
 
 
 @users_router.get("/{user_id}", response_model=UserResponse)
