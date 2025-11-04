@@ -15,6 +15,7 @@ from app.endpoints.organization_endpoints import organization_router
 from app.endpoints.detection_endpoints import detection_router, ws_router
 from app.endpoints.camera_endpoints import camera_router
 from app.endpoints.permission_endpoints import permission_router
+from app.endpoints.face_endpoints import face_router
 from app.database import create_tables
 
 
@@ -66,6 +67,7 @@ app.include_router(join_request_router)
 app.include_router(organization_router)
 app.include_router(camera_router)  # Gestión de cámaras RTSP
 app.include_router(permission_router)  # Permisos de acceso a cámaras
+app.include_router(face_router)  # Gestión de rostros faciales
 app.include_router(detection_router)  # Endpoints de detección
 app.include_router(ws_router)  # WebSocket para notificaciones
 
@@ -82,7 +84,7 @@ async def health_check():
         "version": "3.0.0",
         "database": "MySQL",
         "websocket_connections": connection_manager.get_connection_count(),
-        "features": ["cameras", "detection", "notifications", "websockets"]
+        "features": ["cameras", "faces", "detection", "notifications", "websockets"]
     }
 
 # Endpoint raíz
