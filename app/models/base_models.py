@@ -54,6 +54,7 @@ class UserResponse(BaseModel):
     mother_last_name: Optional[str]
     role: UserRole
     organization_id: int
+    is_verified: bool = False
     created_at: Optional[datetime] = None
 
     class Config:
@@ -259,3 +260,40 @@ class JoinRequestListResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ===============================
+# MODELOS DE VERIFICACIÓN DE EMAIL
+# ===============================
+
+class EmailVerificationRequest(BaseModel):
+    """Request para verificar código de email"""
+    email: EmailStr
+    verification_code: str = Field(..., min_length=6, max_length=6)
+
+
+class ResendVerificationRequest(BaseModel):
+    """Request para reenviar código de verificación"""
+    email: EmailStr
+
+
+# ===============================
+# MODELOS DE RECUPERACIÓN DE CONTRASEÑA
+# ===============================
+
+class ForgotPasswordRequest(BaseModel):
+    """Request para solicitar código de recuperación de contraseña"""
+    email: EmailStr
+
+
+class VerifyResetCodeRequest(BaseModel):
+    """Request para verificar código de recuperación"""
+    email: EmailStr
+    reset_code: str = Field(..., min_length=6, max_length=6)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Request para restablecer contraseña con código"""
+    email: EmailStr
+    reset_code: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=8)

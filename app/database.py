@@ -99,6 +99,11 @@ class User(Base):
     organization_id = Column(BigInteger, ForeignKey('organizations.id', ondelete='CASCADE'), nullable=True)
     original_organization_id = Column(BigInteger, ForeignKey('organizations.id', ondelete='SET NULL'), nullable=True)  # Org original cuando era ADMIN
 
+    # Campos para verificación de email
+    is_verified = Column(Integer, nullable=False, default=0)  # 0 = no verificado, 1 = verificado
+    verification_code = Column(String(10), nullable=True)
+    verification_code_expires_at = Column(TIMESTAMP, nullable=True)
+
     # Relaciones
     organization = relationship("Organization", back_populates="users", foreign_keys=[organization_id])
     faces = relationship("Face", back_populates="user")
