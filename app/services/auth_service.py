@@ -74,3 +74,16 @@ class AuthService:
             return payload
         except JWTError:
             raise JWTError("Token inválido o expirado")
+
+# Función auxiliar para compatibilidad con endpoints que usan verify_token
+def verify_token(token: str) -> dict:
+    """
+    Alias de decode_token para compatibilidad con endpoints
+    
+    Returns:
+        dict con los datos del token (user_id, email, role, organization_id)
+    
+    Raises:
+        JWTError si el token es inválido o ha expirado
+    """
+    return AuthService.decode_token(token)
