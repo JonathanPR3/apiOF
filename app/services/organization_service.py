@@ -152,19 +152,34 @@ class OrganizationService:
                 detail="Organización no encontrada"
             )
         
-        # Contar usuarios y cámaras
-        users_count = db.query(User).filter(
+        # Obtener todos los miembros de la organización
+        members = db.query(User).filter(
             User.organization_id == org.id
-        ).count()
-        
+        ).all()
+
+        # Convertir miembros a lista de diccionarios
+        members_list = [
+            {
+                'user_id': m.id,
+                'id': m.id,
+                'name': m.name,
+                'last_name': m.last_name,
+                'mother_last_name': m.mother_last_name,
+                'email': m.email,
+                'role': m.role.value,
+            }
+            for m in members
+        ]
+
         cameras_count = db.query(Camera).filter(
             Camera.organization_id == org.id
         ).count()
-        
+
         return {
             'id': org.id,
             'name': org.name,
-            'user_count': users_count,
+            'members': members_list,
+            'user_count': len(members_list),
             'camera_count': cameras_count,
             'is_admin': user.role == UserRole.ADMIN
         }

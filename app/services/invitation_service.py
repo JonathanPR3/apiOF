@@ -133,16 +133,29 @@ class InvitationService:
             Organization.id == organization_id
         ).first()
         
-        # URL base desde variable de entorno o default
-        app_base_url = os.getenv('APP_BASE_URL', 'https://tu-app.com')
-        
+        # URL base desde variable de entorno
+        # Para desarrollo web: APP_BASE_URL=http://localhost:PORT/#
+        # Para producción móvil: APP_BASE_URL=ssimei://accept-invite
+        app_base_url = os.getenv('APP_BASE_URL', 'ssimei://accept-invite')
+
+        # Generar link con el formato correcto
+        if app_base_url.startswith('ssimei://'):
+            # Deep link móvil: ssimei://accept-invite?token=XXX
+            invitation_link = f"{app_base_url}?token={token}"
+        elif app_base_url.endswith('#'):
+            # Web con hash routing: http://localhost:54321/#/accept-invite?token=XXX
+            invitation_link = f"{app_base_url}/accept-invite?token={token}"
+        else:
+            # Web sin hash o HTTPS universal links
+            invitation_link = f"{app_base_url}/accept-invite?token={token}"
+
         return {
             'invitation_id': new_invitation.id,
             'role': 'USER',
             'organization_id': new_invitation.organization_id,
             'organization_name': organization.name if organization else 'Desconocida',
             'token': token,
-            'invitation_link': f"{app_base_url}/accept-invite?token={token}",
+            'invitation_link': invitation_link,
             'status': new_invitation.status.value,
             'created_at': new_invitation.created_at.isoformat(),
             'expires_at': new_invitation.expires_at.isoformat()

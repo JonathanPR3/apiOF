@@ -92,43 +92,42 @@ async def verify_invitation(token: str):
             detail="Token inválido o expirado"
         )
 
-"""
 @invitation_router.post("/accept")
 async def accept_invitation(
     accept_data: InvitationAcceptRequest,
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    
+    """
     Acepta una invitación y vincula el usuario a la organización
-    
+
     **Requiere autenticación** - El usuario debe estar logueado
-    
+
     **Flujo:**
     1. Usuario debe tener cuenta y estar logueado
     2. Usuario llama a este endpoint con el token de invitación
     3. Sistema vincula usuario a la organización con rol USER
-    
+
     **Si el usuario no tiene cuenta:**
     - Debe registrarse primero: POST /auth/register
     - Luego hacer login: POST /auth/login
     - Finalmente aceptar invitación: POST /invitations/accept
-    
+
     **Códigos de respuesta:**
     - `200`: Invitación aceptada exitosamente
     - `400`: Token inválido, expirado, o usuario ya tiene organización
     - `401`: Usuario no autenticado
     - `404`: Invitación no encontrada
-    
+    """
     try:
         result = InvitationService.accept_invitation(
             db=db,
             token=accept_data.token,
             user_id=current_user['user_id']
         )
-        
+
         return result
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -137,7 +136,6 @@ async def accept_invitation(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error interno del servidor"
         )
-"""
 
 @invitation_router.get("", response_model=List[dict])
 async def list_invitations(
