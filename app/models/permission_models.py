@@ -81,6 +81,7 @@ class UserWithPermissionsResponse(BaseModel):
     role: str
     cameras: List[dict] = Field(default_factory=list, description="Lista de cámaras permitidas")
     total_cameras: int = Field(..., description="Total de cámaras con acceso")
+    message: Optional[str] = None
 
     class Config:
         json_schema_extra = {
@@ -97,7 +98,8 @@ class UserWithPermissionsResponse(BaseModel):
                         "granted_at": "2025-11-02T10:00:00"
                     }
                 ],
-                "total_cameras": 1
+                "total_cameras": 1,
+                "message": None
             }
         }
 
@@ -109,6 +111,7 @@ class CameraWithPermissionsResponse(BaseModel):
     camera_location: Optional[str] = None
     users: List[dict] = Field(default_factory=list, description="Lista de usuarios con acceso")
     total_users: int = Field(..., description="Total de usuarios con acceso")
+    message: Optional[str] = None
 
     class Config:
         json_schema_extra = {
@@ -125,7 +128,8 @@ class CameraWithPermissionsResponse(BaseModel):
                         "granted_by_name": "Admin Demo"
                     }
                 ],
-                "total_users": 1
+                "total_users": 1,
+                "message": None
             }
         }
 

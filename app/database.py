@@ -64,6 +64,8 @@ class JoinRequestStatus(enum.Enum):
     REJECTED = "rejected"
 
 
+
+
 # ===============================
 # MODELOS DE BASE DE DATOS
 # ===============================
@@ -96,6 +98,11 @@ class User(Base):
     role = Column(SQLEnum(UserRole), default=UserRole.USER)
     organization_id = Column(BigInteger, ForeignKey('organizations.id', ondelete='CASCADE'), nullable=True)
     original_organization_id = Column(BigInteger, ForeignKey('organizations.id', ondelete='SET NULL'), nullable=True)  # Org original cuando era ADMIN
+
+    # Campos para verificación de email
+    is_verified = Column(Integer, nullable=False, default=0)  # 0 = no verificado, 1 = verificado
+    verification_code = Column(String(10), nullable=True)
+    verification_code_expires_at = Column(TIMESTAMP, nullable=True)
 
     # Relaciones
     organization = relationship("Organization", back_populates="users", foreign_keys=[organization_id])
@@ -141,16 +148,32 @@ class UserCameraPermission(Base):
 
 class Face(Base):
     __tablename__ = "faces"
-    
+
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     organization_id = Column(BigInteger, ForeignKey('organizations.id', ondelete='CASCADE'), nullable=False)
     user_id = Column(BigInteger, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
-    s3_image_url = Column(String(500))
     embedding = Column(Text)
-    
+    created_at = Column(TIMESTAMP, server_default=func.current_timestamp())
+    updated_at = Column(TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp())
+
     # Relaciones
     organization = relationship("Organization", back_populates="faces")
     user = relationship("User", back_populates="faces")
+    face_metadata = relationship("FaceMetadata", back_populates="face", uselist=False, cascade="all, delete-orphan")
+
+
+class FaceMetadata(Base):
+    __tablename__ = "face_metadata"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    face_id = Column(BigInteger, ForeignKey('faces.id', ondelete='CASCADE'), nullable=False, unique=True)
+    full_name = Column(String(200), nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(TIMESTAMP, server_default=func.current_timestamp())
+    updated_at = Column(TIMESTAMP, server_default=func.current_timestamp(), onupdate=func.current_timestamp())
+
+    # Relaciones
+    face = relationship("Face", back_populates="face_metadata")
 
 
 class Incident(Base):

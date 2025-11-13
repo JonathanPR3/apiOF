@@ -92,10 +92,19 @@ async def get_cameras(
     # Convertir objetos Camera de SQLAlchemy a CameraResponse Pydantic
     camera_responses = [CameraResponse.model_validate(camera) for camera in cameras]
 
+    # Mensaje si la lista está vacía
+    message = None
+    if len(camera_responses) == 0:
+        if current_user["role"] == "ADMIN":
+            message = "Por el momento no tienes cámaras. Agrega una nueva cámara para comenzar."
+        else:  # USER
+            message = "No tienes cámaras asignadas. Espera a que un administrador te asigne permisos."
+
     return CameraListResponse(
         cameras=camera_responses,
         total=len(camera_responses),
-        organization_id=current_user["organization_id"]
+        organization_id=current_user["organization_id"],
+        message=message
     )
 
 

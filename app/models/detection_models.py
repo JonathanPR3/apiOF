@@ -115,6 +115,17 @@ class IncidentResponseExtended(BaseModel):
         from_attributes = True
 
 
+class IncidentListResponse(BaseModel):
+    """DTO para lista de incidentes con metadatos"""
+    incidents: List[IncidentResponseExtended]
+    total: int
+    organization_id: int
+    message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
 class IncidentAcknowledge(BaseModel):
     """Reconocer/revisar un incidente"""
     status: DetectionStatus

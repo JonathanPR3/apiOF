@@ -11,3 +11,12 @@ pydantic-settings==2.1.0
 python-dotenv==1.0.0
 email-validator==2.1.0
 websockets==12.0
+
+# Email sending
+yagmail==0.15.293
+
+# Face recognition module dependencies
+deepface==0.0.93
+scipy==1.13.0
+tf-keras==2.16.0
+opencv-python==4.9.0.80

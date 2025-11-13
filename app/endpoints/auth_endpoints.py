@@ -12,10 +12,13 @@ from app.database import get_db, User
 from app.services.user_service import UserService, OrganizationService
 from app.models.base_models import (
     UserRegisterRequest, UserLoginRequest, UserUpdateRequest,
-    UserResponse, AuthResponse, UserRole
+    UserResponse, UserListResponse, AuthResponse, UserRole,
+    EmailVerificationRequest, ResendVerificationRequest,
+    ForgotPasswordRequest, VerifyResetCodeRequest, ResetPasswordRequest
 )
 from app.middleware.auth_middleware import get_current_user, require_admin
 from app.services.auth_service import ACCESS_TOKEN_EXPIRE_MINUTES
+from app.services.email_service import EmailServiceException
 
 # Routers
 auth_router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -47,24 +50,26 @@ async def register_user(
 ):
     """
     Registrar un nuevo usuario en el sistema
-    
+
     Al registrarse, se crea automáticamente:
     - Una organización personal para el usuario
     - El usuario como ADMIN de su organización
-    
+    - Se envía un código de verificación por email
+
     **Campos requeridos:**
     - email: Email válido y único
     - password: Contraseña con mínimo 8 caracteres
     - name: Nombre del usuario
-    
+
     **Campos opcionales:**
     - last_name: Apellido paterno
     - mother_last_name: Apellido materno
-    
+
     **Códigos de respuesta:**
-    - `201`: Usuario registrado exitosamente
+    - `201`: Usuario registrado exitosamente y correo enviado
     - `400`: Datos inválidos o mal formateados
     - `409`: Email ya registrado en el sistema
+    - `503`: Servicio de correo no disponible (usuario NO creado)
     """
     try:
         # Validar formato de email
@@ -73,17 +78,37 @@ async def register_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Formato de email inválido"
             )
-        
+
         # Validar longitud de contraseña
         if len(user_data.password) < 8:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La contraseña debe tener al menos 8 caracteres"
             )
-        
-        # Crear usuario
-        new_user = UserService.create_user(db, user_data)
-        
+
+        # Crear usuario SIN hacer commit
+        new_user = UserService.create_user(db, user_data, commit=False)
+
+        try:
+            # Intentar enviar código de verificación por correo SIN hacer commit
+            UserService.send_verification_code(db, new_user.id, commit=False)
+
+            # Si el email se envió correctamente, hacer commit de todo
+            db.commit()
+            db.refresh(new_user)
+
+        except EmailServiceException as email_error:
+            # Si falla el envío de correo, hacer rollback
+            db.rollback()
+            print(f"Error al enviar correo durante registro: {email_error}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(email_error)
+            )
+
+        # Convertir is_verified de int a bool
+        is_verified = bool(new_user.is_verified)
+
         return UserResponse(
             id=new_user.id,
             email=new_user.email,
@@ -92,13 +117,16 @@ async def register_user(
             mother_last_name=new_user.mother_last_name,
             role=new_user.role,
             organization_id=new_user.organization_id,
+            is_verified=is_verified,
             created_at=None  # MySQL no tiene este campo por defecto
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Error inesperado: {e}")
+        # Hacer rollback en caso de cualquier error inesperado
+        db.rollback()
+        print(f"Error inesperado durante registro: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error interno del servidor"
@@ -143,6 +171,7 @@ async def login_user(
                 mother_last_name=user.mother_last_name,
                 role=user.role,
                 organization_id=user.organization_id,
+                is_verified=bool(user.is_verified),
                 created_at=None
             )
         )
@@ -164,17 +193,17 @@ async def get_current_user_info(
 ):
     """
     Obtener información del usuario autenticado actual
-    
+
     Requiere token JWT válido en el header Authorization
     """
     user = UserService.get_user_by_id(db, current_user['user_id'])
-    
+
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Usuario no encontrado"
         )
-    
+
     return UserResponse(
         id=user.id,
         email=user.email,
@@ -183,27 +212,245 @@ async def get_current_user_info(
         mother_last_name=user.mother_last_name,
         role=user.role,
         organization_id=user.organization_id,
+        is_verified=bool(user.is_verified),
         created_at=None
     )
+
+
+@auth_router.post("/verify-email", status_code=status.HTTP_200_OK)
+async def verify_email(
+    verification_data: EmailVerificationRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Verificar el código de confirmación de email
+
+    **Requiere:**
+    - email: Email del usuario
+    - verification_code: Código de 6 dígitos enviado por correo
+
+    **Códigos de respuesta:**
+    - `200`: Email verificado exitosamente
+    - `400`: Código inválido, expirado o email ya verificado
+    - `404`: Usuario no encontrado
+    """
+    try:
+        success = UserService.verify_email_code(
+            db,
+            verification_data.email,
+            verification_data.verification_code
+        )
+
+        if success:
+            return {
+                "message": "Email verificado exitosamente",
+                "verified": True
+            }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error al verificar email: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.post("/resend-verification", status_code=status.HTTP_200_OK)
+async def resend_verification_code(
+    resend_data: ResendVerificationRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Reenviar código de verificación de email
+
+    **Requiere:**
+    - email: Email del usuario
+
+    **Códigos de respuesta:**
+    - `200`: Código reenviado exitosamente
+    - `400`: Email ya verificado
+    - `404`: Usuario no encontrado
+    """
+    try:
+        success = UserService.resend_verification_code(db, resend_data.email)
+
+        if success:
+            return {
+                "message": "Código de verificación enviado exitosamente",
+                "sent": True
+            }
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Error al enviar el código de verificación"
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error al reenviar código: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.post("/forgot-password", status_code=status.HTTP_200_OK)
+async def forgot_password(
+    request_data: ForgotPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Solicitar código de recuperación de contraseña
+
+    Envía un código de 6 dígitos al email del usuario para recuperar su contraseña.
+
+    **Requiere:**
+    - email: Email del usuario registrado
+
+    **Códigos de respuesta:**
+    - `200`: Código enviado exitosamente
+    - `404`: Usuario no encontrado
+    - `503`: Servicio de correo no disponible
+    """
+    try:
+        # Intentar enviar código de recuperación
+        UserService.send_password_reset_code(db, request_data.email, commit=True)
+
+        return {
+            "message": "Código de recuperación enviado exitosamente a tu correo",
+            "sent": True
+        }
+
+    except EmailServiceException as email_error:
+        print(f"Error al enviar correo de recuperación: {email_error}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(email_error)
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error inesperado al solicitar recuperación: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.post("/verify-reset-code", status_code=status.HTTP_200_OK)
+async def verify_reset_code(
+    verify_data: VerifyResetCodeRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Verificar código de recuperación de contraseña
+
+    Verifica que el código de 6 dígitos sea válido antes de permitir el cambio de contraseña.
+
+    **Requiere:**
+    - email: Email del usuario
+    - reset_code: Código de 6 dígitos enviado por correo
+
+    **Códigos de respuesta:**
+    - `200`: Código válido
+    - `400`: Código inválido, expirado o no existe
+    - `404`: Usuario no encontrado
+    """
+    try:
+        is_valid = UserService.verify_reset_code(
+            db,
+            verify_data.email,
+            verify_data.reset_code
+        )
+
+        if is_valid:
+            return {
+                "message": "Código verificado exitosamente",
+                "valid": True
+            }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error al verificar código de recuperación: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
+
+
+@auth_router.post("/reset-password", status_code=status.HTTP_200_OK)
+async def reset_password(
+    reset_data: ResetPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Restablecer contraseña con código de recuperación
+
+    Cambia la contraseña del usuario usando el código de recuperación previamente enviado.
+
+    **Requiere:**
+    - email: Email del usuario
+    - reset_code: Código de 6 dígitos enviado por correo
+    - new_password: Nueva contraseña (mínimo 8 caracteres)
+
+    **Códigos de respuesta:**
+    - `200`: Contraseña restablecida exitosamente
+    - `400`: Código inválido, expirado o contraseña muy corta
+    - `404`: Usuario no encontrado
+    """
+    try:
+        # Validar longitud de contraseña
+        if len(reset_data.new_password) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La contraseña debe tener al menos 8 caracteres"
+            )
+
+        # Restablecer contraseña
+        success = UserService.reset_password_with_code(
+            db,
+            reset_data.email,
+            reset_data.reset_code,
+            reset_data.new_password
+        )
+
+        if success:
+            return {
+                "message": "Contraseña restablecida exitosamente",
+                "reset": True
+            }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error al restablecer contraseña: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno del servidor"
+        )
 
 
 # ===============================
 # ENDPOINTS DE USUARIOS
 # ===============================
 
-@users_router.get("", response_model=List[UserResponse])
+@users_router.get("", response_model=UserListResponse)
 async def list_users(
     current_user: dict = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """
     Listar todos los usuarios de la organización (solo administradores)
-    
+
     Requiere rol ADMIN
     """
     users = UserService.get_users_by_organization(db, current_user['organization_id'])
-    
-    return [
+
+    user_responses = [
         UserResponse(
             id=user.id,
             email=user.email,
@@ -212,10 +459,23 @@ async def list_users(
             mother_last_name=user.mother_last_name,
             role=user.role,
             organization_id=user.organization_id,
+            is_verified=bool(user.is_verified),
             created_at=None
         )
         for user in users
     ]
+
+    # Mensaje si la lista está vacía
+    message = None
+    if len(user_responses) == 0:
+        message = "No hay usuarios en tu organización. Invita a nuevos usuarios para comenzar."
+
+    return UserListResponse(
+        users=user_responses,
+        total=len(user_responses),
+        organization_id=current_user['organization_id'],
+        message=message
+    )
 
 
 @users_router.get("/{user_id}", response_model=UserResponse)
@@ -262,6 +522,7 @@ async def get_user(
         mother_last_name=user.mother_last_name,
         role=user.role,
         organization_id=user.organization_id,
+        is_verified=bool(user.is_verified),
         created_at=None
     )
 
@@ -328,6 +589,7 @@ async def update_user(
         mother_last_name=updated_user.mother_last_name,
         role=updated_user.role,
         organization_id=updated_user.organization_id,
+        is_verified=bool(updated_user.is_verified),
         created_at=None
     )
 
@@ -476,5 +738,6 @@ async def search_user_by_email(
         mother_last_name=user.mother_last_name,
         role=user.role,
         organization_id=user.organization_id,
+        is_verified=bool(user.is_verified),
         created_at=None
     )

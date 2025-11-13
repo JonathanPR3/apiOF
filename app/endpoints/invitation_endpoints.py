@@ -8,7 +8,7 @@ from typing import List
 
 from app.database import get_db
 from app.services.invitation_service import InvitationService
-from app.models.base_models import InvitationCreate, InvitationAcceptRequest
+from app.models.base_models import InvitationCreate, InvitationAcceptRequest, InvitationListResponse
 from app.middleware.auth_middleware import get_current_user, require_admin
 
 invitation_router = APIRouter(prefix="/invitations", tags=["Invitations"])
@@ -137,14 +137,14 @@ async def accept_invitation(
             detail="Error interno del servidor"
         )
 
-@invitation_router.get("", response_model=List[dict])
+@invitation_router.get("", response_model=InvitationListResponse)
 async def list_invitations(
     current_user: dict = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """
     Lista todas las invitaciones de la organización (solo Admin)
-    
+
     Muestra invitaciones: pendientes, aceptadas, expiradas y revocadas
     """
     try:
@@ -152,9 +152,19 @@ async def list_invitations(
             db=db,
             organization_id=current_user['organization_id']
         )
-        
-        return invitations
-        
+
+        # Mensaje si la lista está vacía
+        message = None
+        if len(invitations) == 0:
+            message = "No hay invitaciones. Crea una invitación para que otros usuarios puedan unirse a tu organización."
+
+        return InvitationListResponse(
+            invitations=invitations,
+            total=len(invitations),
+            organization_id=current_user['organization_id'],
+            message=message
+        )
+
     except HTTPException:
         raise
     except Exception as e:

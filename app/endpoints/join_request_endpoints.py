@@ -8,7 +8,7 @@ from typing import List
 
 from app.database import get_db
 from app.services.join_request_service import JoinRequestService
-from app.models.base_models import JoinRequestCreate, JoinRequestReview
+from app.models.base_models import JoinRequestCreate, JoinRequestReview, JoinRequestListResponse
 from app.middleware.auth_middleware import get_current_user, require_admin
 
 join_request_router = APIRouter(prefix="/join-requests", tags=["Join Requests"])
@@ -68,14 +68,14 @@ async def create_join_request(
         )
 
 
-@join_request_router.get("/my-requests", response_model=List[dict])
+@join_request_router.get("/my-requests", response_model=JoinRequestListResponse)
 async def get_my_requests(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Obtiene todas las solicitudes del usuario actual
-    
+
     Muestra el historial completo: pendientes, aprobadas y rechazadas
     """
     try:
@@ -83,9 +83,18 @@ async def get_my_requests(
             db=db,
             user_id=current_user['user_id']
         )
-        
-        return requests
-        
+
+        # Mensaje si la lista está vacía
+        message = None
+        if len(requests) == 0:
+            message = "No tienes solicitudes de unión. Crea una solicitud usando un token de invitación para unirte a una organización."
+
+        return JoinRequestListResponse(
+            requests=requests,
+            total=len(requests),
+            message=message
+        )
+
     except HTTPException:
         raise
     except Exception as e:
@@ -96,14 +105,14 @@ async def get_my_requests(
         )
 
 
-@join_request_router.get("/pending", response_model=List[dict])
+@join_request_router.get("/pending", response_model=JoinRequestListResponse)
 async def list_pending_requests(
     current_user: dict = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """
     Lista solicitudes pendientes de la organización (solo Admin)
-    
+
     Muestra solo las solicitudes que están esperando revisión
     """
     try:
@@ -112,14 +121,23 @@ async def list_pending_requests(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Debes pertenecer a una organización"
             )
-        
+
         requests = JoinRequestService.list_pending_requests(
             db=db,
             organization_id=current_user['organization_id']
         )
-        
-        return requests
-        
+
+        # Mensaje si la lista está vacía
+        message = None
+        if len(requests) == 0:
+            message = "No hay solicitudes pendientes. Las solicitudes de nuevos usuarios aparecerán aquí."
+
+        return JoinRequestListResponse(
+            requests=requests,
+            total=len(requests),
+            message=message
+        )
+
     except HTTPException:
         raise
     except Exception as e:
@@ -130,14 +148,14 @@ async def list_pending_requests(
         )
 
 
-@join_request_router.get("/all", response_model=List[dict])
+@join_request_router.get("/all", response_model=JoinRequestListResponse)
 async def list_all_requests(
     current_user: dict = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """
     Lista TODAS las solicitudes de la organización (solo Admin)
-    
+
     Incluye pendientes, aprobadas y rechazadas
     """
     try:
@@ -146,14 +164,23 @@ async def list_all_requests(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Debes pertenecer a una organización"
             )
-        
+
         requests = JoinRequestService.list_all_requests(
             db=db,
             organization_id=current_user['organization_id']
         )
-        
-        return requests
-        
+
+        # Mensaje si la lista está vacía
+        message = None
+        if len(requests) == 0:
+            message = "No hay solicitudes de unión. El historial de solicitudes aparecerá aquí."
+
+        return JoinRequestListResponse(
+            requests=requests,
+            total=len(requests),
+            message=message
+        )
+
     except HTTPException:
         raise
     except Exception as e:

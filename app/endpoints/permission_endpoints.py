@@ -373,13 +373,22 @@ async def get_user_camera_permissions(
             "port": camera.port
         })
 
+    # Mensaje si la lista está vacía
+    message = None
+    if len(cameras_list) == 0:
+        if user.role.value == "ADMIN":
+            message = "No hay cámaras disponibles. Agrega cámaras para comenzar."
+        else:  # USER
+            message = "No tienes permisos asignados. Espera a que un administrador te asigne acceso a cámaras."
+
     return UserWithPermissionsResponse(
         user_id=user.id,
         user_name=f"{user.name} {user.last_name or ''}".strip(),
         user_email=user.email,
         role=user.role.value,
         cameras=cameras_list,
-        total_cameras=len(cameras_list)
+        total_cameras=len(cameras_list),
+        message=message
     )
 
 
@@ -452,12 +461,18 @@ async def get_camera_users_with_access(
         organization_id=current_user["organization_id"]
     )
 
+    # Mensaje si la lista está vacía
+    message = None
+    if len(users) == 0:
+        message = "No hay usuarios con acceso a esta cámara. Asigna permisos a usuarios para comenzar."
+
     return CameraWithPermissionsResponse(
         camera_id=camera.id,
         camera_alias=camera.alias,
         camera_location=camera.location,
         users=users,
-        total_users=len(users)
+        total_users=len(users),
+        message=message
     )
 
 
