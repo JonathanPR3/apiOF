@@ -8,6 +8,7 @@ from typing import List
 
 from app.database import get_db
 from app.services.join_request_service import JoinRequestService
+from app.services.notification_service import get_notification_manager
 from app.models.base_models import JoinRequestCreate, JoinRequestReview, JoinRequestListResponse
 from app.middleware.auth_middleware import get_current_user, require_admin
 
@@ -224,9 +225,23 @@ async def review_join_request(
             admin_user_id=current_user['user_id'],
             admin_notes=review.admin_notes
         )
-        
+
+        # Si se aprobó, enviar notificación WebSocket al usuario
+        if review.approved:
+            import asyncio
+            notification_manager = get_notification_manager()
+
+            # Crear tarea asíncrona para enviar notificación
+            asyncio.create_task(
+                notification_manager.notify_join_request_approved(
+                    user_id=result['user_id'],
+                    organization_id=result['organization_id'],
+                    organization_name=result.get('organization_name', 'la organización')
+                )
+            )
+
         return result
-        
+
     except HTTPException:
         raise
     except Exception as e:

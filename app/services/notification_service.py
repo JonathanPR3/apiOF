@@ -251,6 +251,61 @@ class NotificationManager:
 
         await self.connection_manager.broadcast_to_all(ws_message.json())
 
+    async def notify_join_request_approved(
+        self,
+        user_id: int,
+        organization_id: int,
+        organization_name: str
+    ):
+        """Notificar a un usuario que su solicitud de unión fue aprobada"""
+
+        # Primero intentar enviar a la organización anterior del usuario (si existe)
+        # El usuario podría estar en cualquier organización, así que broadcast a todas
+        message = json.dumps({
+            "type": "join_request_approved",
+            "message": f"Tu solicitud para unirte a {organization_name} ha sido aprobada",
+            "organization_name": organization_name,
+            "organization_id": organization_id,
+            "data": {
+                "user_id": user_id,
+                "new_organization_id": organization_id
+            }
+        })
+
+        # Enviar al usuario específico en todas las organizaciones donde esté conectado
+        for org_id in list(self.connection_manager.active_connections.keys()):
+            await self.connection_manager.send_to_user(
+                user_id=user_id,
+                organization_id=org_id,
+                message=message
+            )
+
+        print(f"📢 Notificación enviada: Solicitud aprobada para User {user_id} en Org {organization_name}")
+
+    async def notify_user_removed(
+        self,
+        user_id: int,
+        organization_id: int,
+        organization_name: str
+    ):
+        """Notificar a un usuario que fue removido de la organización"""
+
+        message = json.dumps({
+            "type": "organization_removed",
+            "message": f"Has sido removido de {organization_name}",
+            "organization_name": organization_name,
+            "organization_id": organization_id
+        })
+
+        # Enviar al usuario en la organización de la que fue removido
+        await self.connection_manager.send_to_user(
+            user_id=user_id,
+            organization_id=organization_id,
+            message=message
+        )
+
+        print(f"📢 Notificación enviada: User {user_id} removido de Org {organization_name}")
+
 
 # Instancias globales
 connection_manager = ConnectionManager()

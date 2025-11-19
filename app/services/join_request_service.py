@@ -26,7 +26,7 @@ class JoinRequestService:
         El usuario ya debe estar autenticado
         """
         # Importar servicio de invitaciones
-        from invitation_service import InvitationService
+        from app.services.invitation_service import InvitationService
         
         # Verificar que la invitación sea válida
         invitation_data = InvitationService.get_invitation_by_token(db, invitation_token)
@@ -301,7 +301,7 @@ class JoinRequestService:
             # Marcar invitación como aceptada usando el token JWT
             if hasattr(request, 'invitation_token') and request.invitation_token:
                 try:
-                    from invitation_service import InvitationService
+                    from app.services.invitation_service import InvitationService
                     
                     payload = InvitationService._verify_token(request.invitation_token)
                     invitation_id = payload.get('invitation_id')

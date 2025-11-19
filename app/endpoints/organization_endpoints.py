@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.database import get_db
 from app.services.organization_service import OrganizationService
+from app.services.notification_service import get_notification_manager
 from app.middleware.auth_middleware import get_current_user, require_admin
 
 organization_router = APIRouter(prefix="/organizations", tags=["Organizations"])
@@ -86,11 +87,31 @@ async def remove_user(
     No se puede remover a un ADMIN. Primero debe transferir su administración.
     """
     try:
+        # Guardar info de organización antes de remover
+        organization_id = current_user.get('organization_id')
+
         result = OrganizationService.remove_user(
             db=db,
             admin_user_id=current_user['user_id'],
             user_id_to_remove=user_id
         )
+
+        # Enviar notificación WebSocket al usuario removido
+        if organization_id:
+            import asyncio
+            notification_manager = get_notification_manager()
+
+            # Obtener nombre de organización del resultado
+            org_name = result.get('organization_name', 'la organización')
+
+            asyncio.create_task(
+                notification_manager.notify_user_removed(
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    organization_name=org_name
+                )
+            )
+
         return result
     except HTTPException:
         raise
